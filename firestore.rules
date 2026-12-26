@@ -1,21 +1,25 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    function signedIn() { return request.auth != null; }
+    function signedIn() { return request.auth != null && request.auth.uid == 'NFP4wUVvKHcz5LBlaqHHMIWLCaT2'; }
     function owns(data) { return signedIn() && data.owner == request.auth.uid; }
     function valid(d) {
-      return d.keys().hasOnly(['owner','title','visibility','updatedAt','thumbnail','version','chunks','author'])
+      return d.keys().hasOnly(['owner','title','visibility','createdAt','updatedAt','thumbnail','version','chunks','author'])
         && d.owner is string && d.title is string && d.title.size() <= 120
         && d.author is string && d.author.size() <= 120
-        && d.visibility in ['private','public'] && d.updatedAt is timestamp
+        && d.visibility in ['private','public'] && d.updatedAt is timestamp && (!('createdAt' in d) || d.createdAt is timestamp)
         && d.version is string && d.chunks is int && d.chunks > 0 && d.chunks <= 450
         && d.thumbnail is string && d.thumbnail.size() < 180000;
+    }
+    match /appSettings/berre {
+      allow get: if true;
+      allow create, update: if signedIn() && request.resource.data.keys().hasOnly(['ready']) && request.resource.data.ready == true;
     }
     match /drawings/{id} {
       allow get: if resource == null || resource.data.visibility == 'public' || owns(resource.data);
       allow list: if resource.data.visibility == 'public' || owns(resource.data);
       allow create: if owns(request.resource.data) && valid(request.resource.data);
-      allow update: if owns(resource.data) && owns(request.resource.data) && valid(request.resource.data);
+      allow update: if owns(resource.data) && owns(request.resource.data) && valid(request.resource.data) && (!('createdAt' in resource.data) || request.resource.data.createdAt == resource.data.createdAt);
       allow delete: if owns(resource.data);
       match /versions/{version}/chunks/{chunk} {
         function drawing() { return get(/databases/$(database)/documents/drawings/$(id)).data; }
