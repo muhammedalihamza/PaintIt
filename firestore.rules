@@ -1,0 +1,31 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function owns(data) { return signedIn() && data.owner == request.auth.uid; }
+    function valid(d) {
+      return d.keys().hasOnly(['owner','title','visibility','updatedAt','thumbnail','version','chunks','author'])
+        && d.owner is string && d.title is string && d.title.size() <= 120
+        && d.author is string && d.author.size() <= 120
+        && d.visibility in ['private','public'] && d.updatedAt is timestamp
+        && d.version is string && d.chunks is int && d.chunks > 0 && d.chunks <= 450
+        && d.thumbnail is string && d.thumbnail.size() < 180000;
+    }
+    match /drawings/{id} {
+      allow get: if resource == null || resource.data.visibility == 'public' || owns(resource.data);
+      allow list: if resource.data.visibility == 'public' || owns(resource.data);
+      allow create: if owns(request.resource.data) && valid(request.resource.data);
+      allow update: if owns(resource.data) && owns(request.resource.data) && valid(request.resource.data);
+      allow delete: if owns(resource.data);
+      match /versions/{version}/chunks/{chunk} {
+        function drawing() { return get(/databases/$(database)/documents/drawings/$(id)).data; }
+        allow read: if owns(drawing()) || (drawing().visibility == 'public' && drawing().version == version);
+        allow create: if owns(drawing())
+          && request.resource.data.keys().hasOnly(['data']) && request.resource.data.data is string && request.resource.data.data.size() <= 650000;
+        allow delete: if owns(drawing());
+      }
+    }
+  }
+}
+
+
